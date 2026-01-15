@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>NERMİN-X: DOĞAN ÖZEL SERİSİ</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
+    <style>
+        :root {
+            --primary: #00d2ff;
+            --accent: #9d50bb;
+            --bg: #0f2027;
+            --cell-size: 50px;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+            color: white; margin: 0; height: 100vh;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            overflow: hidden;
+        }
+
+        /* Ana Konteyner */
+        .main-container {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(15px);
+            padding: 30px; border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 25px 50px rgba(0,0,0,0.5);
+            display: flex; flex-direction: column; align-items: center;
+        }
+
+        h1 {
+            margin: 0 0 20px 0; font-size: 2rem; letter-spacing: 5px;
+            background: linear-gradient(to right, var(--primary), #fff);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            text-transform: uppercase;
+        }
+
+        .stats-bar {
+            display: flex; justify-content: space-between; width: 100%;
+            margin-bottom: 20px; font-size: 1.1rem; font-weight: bold;
+        }
+
+        .difficulty-panel { margin-bottom: 25px; }
+        .btn {
+            padding: 10px 20px; border: none; border-radius: 50px;
+            font-weight: bold; cursor: pointer; transition: 0.3s; margin: 0 5px;
+            color: white; text-transform: uppercase; font-size: 0.8rem;
+        }
+        .easy { background: #27ae60; box-shadow: 0 4px 15px rgba(39, 174, 96, 0.4); }
+        .medium { background: #f39c12; box-shadow: 0 4px 15px rgba(243, 156, 18, 0.4); }
+        .hard { background: #e74c3c; box-shadow: 0 4px 15px rgba(231, 76, 60, 0.4); }
+        .btn:hover { transform: translateY(-3px); filter: brightness(1.2); }
+
+        /* Oyun Tahtası */
+        #sudoku-frame {
+            position: relative; width: calc(var(--cell-size) * 9); height: calc(var(--cell-size) * 9);
+            background: #000; border: 4px solid #fff; border-radius: 4px; overflow: hidden;
+        }
+
+        #hidden-img {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-size: cover; z-index: 1;
+        }
+
+        #grid {
+            position: absolute; top: 0; left: 0; display: grid;
+            grid-template-columns: repeat(9, var(--cell-size)); z-index: 2;
+        }
+
+        .cell {
+            width: var(--cell-size); height: var(--cell-size);
+            border: 0.5px solid rgba(0,0,0,0.1); box-sizing: border-box;
+            background: #ffffff; display: flex; align-items: center; justify-content: center;
+        }
+
+        /* Izgara Çizgileri */
+        .cell:nth-child(3n) { border-right: 4px solid #000; }
+        .cell:nth-child(9n) { border-right: none; }
+        .row-sep { border-bottom: 4px solid #000; }
+
+        /* INPUT VE OKLARI KALDIRMA */
+        input {
+            width: 100%; height: 100%; text-align: center; border: none;
+            background: transparent; color: #000; font-size: 26px; font-weight: 900;
+            outline: none;
+            -moz-appearance: textfield; /* Firefox okları kaldırır */
+        }
+
+        /* Chrome, Safari, Edge okları kaldırır */
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        .fixed-text { font-size: 26px; font-weight: 900; color: #333; }
+
+        /* Doğru Bildiğinde Stil */
+        .revealed { background: transparent !important; }
+        .revealed .fixed-text, .revealed input {
+            color: #fff !important;
+            text-shadow: 2px 2px 5px #000, -1px -1px 0 #000, 1px -1px 0 #000;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="main-container">
+        <h1>GİZEMLİ MOZAİK</h1>
+
+        <div class="difficulty-panel">
+            <button class="btn easy" onclick="startGame(0.3)">ACEMİ</button>
+            <button class="btn medium" onclick="startGame(0.5)">USTA</button>
+            <button class="btn hard" onclick="startGame(0.7)">EFSANE</button>
+        </div>
+
+        <div class="stats-bar">
+            <span>⏱️ <span id="time">00:00</span></span>
+            <span>❤️ <span id="lives">❤️❤️❤️</span></span>
+        </div>
+
+        <div id="sudoku-frame">
+            <div id="hidden-img"></div>
+            <div id="grid"></div>
+        </div>
+    </div>
+
+    <script>
+        const solution = [
+            [5,3,4,6,7,8,9,1,2], [6,7,2,1,9,5,3,4,8], [1,9,8,3,4,2,5,6,7],
+            [8,5,9,7,6,1,4,2,3], [4,2,6,8,5,3,7,9,1], [7,1,3,9,2,4,8,5,6],
+            [9,6,1,5,3,7,2,8,4], [2,8,7,4,1,9,6,3,5], [3,4,5,2,8,6,1,7,9]
+        ];
+
+        let time = 0, lives = 3, timer, score = 0;
+
+        function startGame(diff) {
+            clearInterval(timer);
+            time = 0; lives = 3; score = 0;
+            document.getElementById('lives').innerText = "❤️❤️❤️";
+            document.getElementById('hidden-img').style.backgroundImage = `url('https://picsum.photos/500/500?nature,sig=${Math.random()}')`;
+
+            timer = setInterval(() => {
+                time++;
+                let m = Math.floor(time/60), s = time%60;
+                document.getElementById('time').innerText = `${m < 10 ? '0'+m : m}:${s < 10 ? '0'+s : s}`;
+            }, 1000);
+
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '';
+
+            for(let r=0; r<9; r++) {
+                for(let c=0; c<9; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    if(r === 2 || r === 5) cell.classList.add('row-sep');
+
+                    if(Math.random() > diff) {
+                        cell.innerHTML = `<span class="fixed-text">${solution[r][c]}</span>`;
+                        cell.classList.add('revealed');
+                        score++;
+                    } else {
+                        const input = document.createElement('input');
+                        input.type = 'number';
+                        input.inputMode = 'numeric'; // Mobil için sayı klavyesi
+                        input.oninput = (e) => {
+                            // Sadece tek rakam girilmesini sağlar
+                            if (e.target.value.length > 1) e.target.value = e.target.value.slice(0, 1);
+
+                            if(e.target.value == solution[r][c]) {
+                                cell.classList.add('revealed');
+                                cell.innerHTML = `<span class="fixed-text">${solution[r][c]}</span>`;
+                                score++;
+                                confetti({ particleCount: 40, spread: 70, origin: { y: 0.8 } });
+                                if(score === 81) alert("HARİKASIN DOĞAN! RESİM TAMAMLANDI!");
+                            } else if(e.target.value !== "") {
+                                lives--;
+                                document.getElementById('lives').innerText = "❤️".repeat(lives);
+                                e.target.value = '';
+                                if(lives === 0) {
+                                    alert("MOZAİK KİLİTLENDİ! YENİDEN DENE.");
+                                    startGame(diff);
+                                }
+                            }
+                        };
+                        cell.appendChild(input);
+                    }
+                    grid.appendChild(cell);
+                }
+            }
+        }
+        startGame(0.3);
+    </script>
+</body>
+</html>
